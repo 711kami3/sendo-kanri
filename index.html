@@ -1273,7 +1273,6 @@ function renderListTab(){ if(listView==='cal') renderCal(); else renderList(); }
 function tickClock(){ const d=new Date(); $('#clock').textContent=`${pad(d.getHours())}:${pad(d.getMinutes())}`; }
 setInterval(tickClock,1000); tickClock();
 
-let notified = new Set();
 // バーコード読み取り中／商品情報の入力中はアラートを出さない（1画面に収めるため）
 function bannerAllowed(){
   const tab=$('#tab-scan');
@@ -1299,16 +1298,7 @@ function checkAlerts(){
   if(near.length) html += `${over.length?'／ ':''}まもなく ${near.reduce((a,i)=>a+qtyOf(i),0)}点`;   // 超過がない日は区切りを出さない
   html += `<br><span class="muted">`+ soon.slice(0,3).map(i=>`${esc(i.name)}(${statusLabel(i.expiry)})`).join('・') + (soon.length>3?' 他':'') +`</span>`;
   banner.innerHTML = html; banner.dataset.has='1'; applyBannerVisibility();
-  // ブラウザ通知（許可時のみ・重複防止）
-  if('Notification' in window && Notification.permission==='granted'){
-    soon.forEach(i=>{
-      const key = i.id + statusOf(i.expiry);
-      if(!notified.has(key)){
-        notified.add(key);
-        new Notification('鮮度管理アラート', {body:`${i.name} ${i.qty}点：${statusLabel(i.expiry)}`});
-      }
-    });
-  }
+  // 商品ごとの通知は出さない（開くたびに件数ぶん続けて鳴ったため）。お知らせは毎朝10時のまとめ通知だけ
 }
 setInterval(checkAlerts, 30000);
 
@@ -1445,7 +1435,6 @@ async function startCam(){
       showUI();
       $('#scanHint').textContent='この端末は自動読取に非対応。番号は手入力してください';
     }
-    if('Notification' in window && Notification.permission==='default') Notification.requestPermission();
   }catch(e){ showToast('カメラを起動できませんでした。\nHTTPS環境か、カメラ権限をご確認ください。\n（番号の手入力でも登録できます）'); }
 }
 function stopCam(){
@@ -1487,8 +1476,8 @@ function clearEntry(){
   $('#jan').value=''; $('#pname').value=''; $('#qty').value='';
   $('#masterNote').textContent='';
   $('#repeatChk').checked=false; syncRepeatState();
-  // 廃棄日は当日を既定にする（空欄だと選び忘れて見逃すため）
-  $('#edate').value = toLocalInput(new Date()).date;
+  // 廃棄日は空欄から（1問ずつの画面で必ず聞くので、今日を入れておく必要はない）
+  $('#edate').value = '';
   setMd('mdSeg', false);          // 値下げは「未」から
   $('#mdFields').innerHTML=''; $('#mdFields').style.display='none';
   $('#memo').value='';
@@ -1529,8 +1518,8 @@ function toEntryForm(){
   stopCam();
   const j=$('#jan').value.trim();
   $('#janShow').textContent = j ? ('バーコード '+j) : 'バーコードなし';
-  // 廃棄日は毎回「当日」に戻す。前の商品の日付が残るのを防ぎつつ、空欄で見逃すのも防ぐ
-  $('#edate').value = toLocalInput(new Date()).date; setActiveChip(null);
+  // 廃棄日は毎回空欄に戻す（前の商品の日付が残るのを防ぐ）。空のままでは次へ進めない
+  $('#edate').value = ''; setActiveChip(null);
   // 同じバーコードの未廃棄がすでにあれば知らせる（二重登録の防止）
   const live = j ? DB.items().filter(i=>i.jan===j && !i.discarded).sort((a,b)=> new Date(a.expiry)-new Date(b.expiry)) : [];
   const kn=$('#wizKnown');
@@ -2139,7 +2128,7 @@ function openNextDate(id, opts){
   nextId=id; nextDone=(opts && opts.onDone) || null; nextCancel=(opts && opts.onCancel) || null;
   const it=DB.items().find(i=>i.id===id);
   $('#nName').textContent = it ? it.name : '';
-  $('#nDate').value=toLocalInput(addDays(1)).date;
+  $('#nDate').value='';   // 空欄から（入れ忘れは保存のときに止める）
   document.querySelectorAll('#nChips .chip').forEach(c=>c.classList.remove('on'));
   $('#nextModal').classList.add('show');
 }
